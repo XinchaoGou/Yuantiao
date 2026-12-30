@@ -68,8 +68,9 @@ final class Shade: NSPanel {
 }
 
 final class Gaze: NSObject, NSApplicationDelegate {
+    lazy var updater = Updater(owner: self)
     let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    let popup = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 302, height: 370),
+    let popup = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 302, height: 434),
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     var outsideClick: Any?
     var lastApp: NSRunningApplication?
@@ -157,21 +158,21 @@ final class Gaze: NSObject, NSApplicationDelegate {
         background.layer?.cornerRadius = 16
         background.layer?.masksToBounds = true
         popup.contentView = background
-        card.frame.origin.y = 232
+        card.frame.origin.y = 296
         background.addSubview(card)
-        for (index, action) in [#selector(breakAction), #selector(toggle), #selector(intervalList(_:)), #selector(appList(_:)), #selector(quit)].enumerated() {
+        for (index, action) in [#selector(breakAction), #selector(toggle), #selector(intervalList(_:)), #selector(appList(_:)), #selector(checkUpdate), #selector(autoUpdate), #selector(quit)].enumerated() {
             let button = NSButton(title: "", target: self, action: action)
-            button.frame = NSRect(x: 17, y: 141 - index * 32, width: 268, height: 29)
+            button.frame = NSRect(x: 17, y: 205 - index * 32, width: 268, height: 29)
             button.bezelStyle = .rounded
             button.focusRingType = .none
             background.addSubview(button)
             buttons.append(button)
         }
-        opacityLabel.frame = NSRect(x: 21, y: 204, width: 140, height: 20)
-        opacityValue.frame = NSRect(x: 204, y: 204, width: 77, height: 20)
+        opacityLabel.frame = NSRect(x: 21, y: 268, width: 140, height: 20)
+        opacityValue.frame = NSRect(x: 204, y: 268, width: 77, height: 20)
         opacityValue.alignment = .right
         opacityValue.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
-        opacitySlider.frame = NSRect(x: 19, y: 177, width: 264, height: 24)
+        opacitySlider.frame = NSRect(x: 19, y: 241, width: 264, height: 24)
         opacitySlider.setAccessibilityLabel("遮挡程度")
         opacitySlider.target = self
         opacitySlider.action = #selector(changeOpacity(_:))
@@ -181,7 +182,18 @@ final class Gaze: NSObject, NSApplicationDelegate {
         background.addSubview(opacityLabel)
         background.addSubview(opacityValue)
         background.addSubview(opacitySlider)
-        buttons[4].title = "退出远眺"
+        buttons[6].title = "退出远眺"
+        updater.refresh()
+    }
+
+    @objc func checkUpdate() {
+        hideMenu()
+        updater.check(manual: true)
+    }
+
+    @objc func autoUpdate() {
+        updater.automatic.toggle()
+        updater.refresh()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -268,6 +280,7 @@ final class Gaze: NSObject, NSApplicationDelegate {
         center.addObserver(self, selector: #selector(syncScreens),
             name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         configureHeader()
+        updater.start()
         refresh()
         if NSApp.isActive { showMenu() }
     }
@@ -297,6 +310,7 @@ final class Gaze: NSObject, NSApplicationDelegate {
         last = ProcessInfo.processInfo.systemUptime
     }
     @objc func tick() {
+        if choosing { last = ProcessInfo.processInfo.systemUptime; return }
         let now = ProcessInfo.processInfo.systemUptime
         let active = workspace.runningApplications.compactMap { app in
             app.isTerminated ? nil : allowed[app.bundleIdentifier ?? ""]

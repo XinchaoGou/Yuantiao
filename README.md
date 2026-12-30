@@ -2,6 +2,14 @@
 
 远眺是一款轻量的 macOS 菜单栏休息提醒工具。默认每 20 分钟，所有屏幕一起变暗，提醒你望向约 6 米（20 英尺）外的地方，持续 20 秒。
 
+## 安装与更新
+
+支持 macOS 14 及以上版本，兼容 Apple 芯片与 Intel。下载[最新版本的 Yuantiao-macos.zip](https://github.com/XinchaoGou/Yuantiao/releases/latest/download/Yuantiao-macos.zip)，解压后将「远眺」移到「应用程序」。当前使用本地签名，未经 Apple 公证。也可以按下文自行编译。
+
+从 v1.7.0 开始，点击菜单栏眼睛图标，选择「检查更新…」。默认启动时及每 24 小时自动检查一次，点击「自动检查更新」可关闭。找到新版后可以查看说明、下载更新，再点击「安装并重启」。选择「稍后」会保留当前版本。安装时需要应用所在目录的写入权限。
+
+更新来自本项目的 GitHub Releases。远眺会在解压前验证独立的 Ed25519 签名，并核对应用标识、版本和 macOS 代码签名。更新不会清除个人设置。
+
 ## 使用
 
 点击菜单栏的眼睛图标，选择「立即休息 20 秒」即可预览。休息结束后，遮罩会自动消失。
@@ -29,4 +37,15 @@ open build/远眺.app
 
 ## 隐私
 
-休息间隔、遮挡程度和白名单仅保存在本机。远眺在本地检查正在运行的应用以判断是否暂停计时，不上传应用列表或屏幕内容。
+休息间隔、遮挡程度和白名单仅保存在本机。远眺在本地检查正在运行的应用以判断是否暂停计时，不上传应用列表或屏幕内容。检查更新和下载时会连接 GitHub，关闭自动检查后仍可手动检查。
+
+## 发布版本（维护者）
+
+1. 修改 `Resources/Info.plist` 的版本号和构建号，运行 `bash package.sh`。签名工具需要本机的独立发布私钥，私钥不随仓库分发。
+2. 在仓库根目录运行以下测试。发布后可在最后一行追加 `--live` 验证线上安装包。
+3. 提交并推送源码，创建对应的 `v主版本.次版本.修订号` 标签。在该标签的正式 GitHub Release 中同时上传 `build/Yuantiao-macos.zip` 和 `build/Yuantiao-macos.zip.sig`，设为 Latest。
+
+```sh
+swiftc Sources/Release.swift Sources/Installer.swift Tests/UpdateTests.swift -o build/tests
+build/tests "$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)"
+```
