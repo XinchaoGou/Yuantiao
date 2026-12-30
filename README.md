@@ -49,3 +49,5 @@ open build/远眺.app
 swiftc Sources/Release.swift Sources/Installer.swift Tests/UpdateTests.swift -o build/tests
 build/tests "$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)"
 ```
+
+从包含 `publish.sh` 的版本起，也可在推送源码和版本标签后，运行 `bash publish.sh /路径/版本说明.md`。脚本在本机签名，仅将安装包、签名和版本说明放到独立的 `distribution` 分支。GitHub Actions 在 Linux 上验证签名和版本，随后创建正式 Release。首次 v1.7.0 使用同一发布工作流。
