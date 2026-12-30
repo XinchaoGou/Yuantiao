@@ -12,7 +12,7 @@ git worktree add --detach "$dir" HEAD
 trap 'git worktree remove "$dir"' EXIT
 if git ls-remote --exit-code --heads origin distribution >/dev/null; then
     git fetch origin distribution
-    git -C "$dir" merge -s ours --no-edit FETCH_HEAD
+    git -C "$dir" merge -s ours --no-edit "$(git rev-parse FETCH_HEAD)"
 fi
 mkdir -p "$dir/release"
 cp build/Yuantiao-macos.zip{,.sig} "$dir/release/"

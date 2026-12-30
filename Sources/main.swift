@@ -19,6 +19,13 @@ final class Shade: NSPanel {
         super.sendEvent(event)
     }
 
+    func dismiss() {
+        ignoresMouseEvents = true
+        gaze = nil
+        orderOut(nil)
+        close()
+    }
+
     let countdown = NSTextField(labelWithString: "")
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 
@@ -81,9 +88,7 @@ final class Gaze: NSObject, NSApplicationDelegate {
     var interval = 1200
     var remaining = 1200
     var resting = false
-    var paused = false
     var sleeping = false
-    var reason = ""
     var last = ProcessInfo.processInfo.systemUptime
     var shades: [Shade] = []
 
@@ -160,7 +165,7 @@ final class Gaze: NSObject, NSApplicationDelegate {
         popup.contentView = background
         card.frame.origin.y = 296
         background.addSubview(card)
-        for (index, action) in [#selector(breakAction), #selector(toggle), #selector(intervalList(_:)), #selector(appList(_:)), #selector(checkUpdate), #selector(autoUpdate), #selector(quit)].enumerated() {
+        for (index, action) in [#selector(breakAction), #selector(skipNext), #selector(intervalList(_:)), #selector(appList(_:)), #selector(checkUpdate), #selector(autoUpdate), #selector(quit)].enumerated() {
             let button = NSButton(title: "", target: self, action: action)
             button.frame = NSRect(x: 17, y: 205 - index * 32, width: 268, height: 29)
             button.bezelStyle = .rounded
@@ -299,55 +304,69 @@ final class Gaze: NSObject, NSApplicationDelegate {
         tick()
     }
     func reset(_ seconds: Int) {
+        resting = false
         if let key = escapeKey {
             UnregisterEventHotKey(key)
             escapeKey = nil
         }
-        for shade in shades { shade.close() }
+        for shade in shades { shade.dismiss() }
         shades.removeAll()
-        resting = false
         remaining = seconds
         last = ProcessInfo.processInfo.systemUptime
     }
-    @objc func tick() {
-        if choosing { last = ProcessInfo.processInfo.systemUptime; return }
-        let now = ProcessInfo.processInfo.systemUptime
-        let active = workspace.runningApplications.compactMap { app in
+    var activeExceptions: [String] {
+        guard !allowed.isEmpty else { return [] }
+        return workspace.runningApplications.compactMap { app in
             app.isTerminated ? nil : allowed[app.bundleIdentifier ?? ""]
         }.sorted()
-        reason = sleeping ? "屏幕休眠" : paused ? "手动暂停" : active.joined(separator: "、")
-        if !reason.isEmpty {
-            if resting { reset(interval) }
+    }
+
+    @objc func tick() {
+        let now = ProcessInfo.processInfo.systemUptime
+        let active = activeExceptions
+        if resting && (sleeping || !active.isEmpty) {
+            // A meeting can start after the overlays have already appeared.
+            reset(interval)
+        } else if sleeping || (choosing && !resting) {
             last = now
         } else if now - last >= 1 {
             let elapsed = Int(now - last)
             last += Double(elapsed)
             remaining -= elapsed
             if remaining <= 0 {
-                if resting { reset(interval) }
-                else { startBreak() }
+                if resting || !active.isEmpty {
+                    reset(interval)
+                } else {
+                    startBreak()
+                }
             }
         }
         let time = String(format: "%02d:%02d", remaining / 60, remaining % 60)
-        let title = reason.isEmpty ? time : "暂停"
+        let title = sleeping ? "休眠" : time
         if status.button?.title != title { status.button?.title = title }
 
-        caption.stringValue = reason.isEmpty ? (resting ? "休息剩余" : "距离下次休息") : "已暂停 · 剩余时间"
+        if sleeping { caption.stringValue = "屏幕休眠" }
+        else if resting { caption.stringValue = "休息剩余" }
+        else { caption.stringValue = active.isEmpty ? "距离下次休息" : "距离下次检查" }
         display.stringValue = time
-        display.textColor = reason.isEmpty ? .labelColor : .systemOrange
-        details.stringValue = reason.isEmpty ? "每 \(interval / 60) 分钟，望向 6 米外 20 秒" : reason
-        details.toolTip = reason
-        status.button?.toolTip = caption.stringValue + " " + time + " " + reason
+        display.textColor = .labelColor
+        details.stringValue = active.isEmpty
+            ? "每 \(interval / 60) 分钟，望向 6 米外 20 秒"
+            : "到点自动跳过 · \(active.joined(separator: "、")) 运行中"
+        details.toolTip = details.stringValue
+        status.button?.toolTip = caption.stringValue + " " + time + " · " + details.stringValue
         buttons[0].title = resting ? "结束休息" : "立即休息 20 秒"
-        buttons[0].isEnabled = reason.isEmpty
-        buttons[1].title = paused ? "恢复计时" : "暂停计时"
+        buttons[0].isEnabled = !sleeping && active.isEmpty
+        buttons[1].title = remaining > interval ? "已跳过下次休息" : "跳过下次休息"
+        buttons[1].isEnabled = !sleeping && remaining <= interval
         buttons[2].title = "休息间隔 · \(interval / 60) 分钟  ▾"
         buttons[3].title = "白名单 · \(allowed.count) 个应用  ▾"
         for shade in shades { shade.countdown.stringValue = "\(remaining) 秒" }
     }
 
     @objc func startBreak() {
-        guard reason.isEmpty, !resting else { return }
+        guard !resting, !sleeping else { return }
+        guard activeExceptions.isEmpty else { reset(interval); return }
         resting = true
         remaining = 20
         last = ProcessInfo.processInfo.systemUptime
@@ -375,12 +394,19 @@ final class Gaze: NSObject, NSApplicationDelegate {
             shade.orderFrontRegardless()
             return shade
         }
-        for shade in old { shade.close() }
+        for shade in old { shade.dismiss() }
         if escapeKey == nil { shades.first?.makeKey() }
     }
     @objc func later() { guard resting else { return }; reset(300); tick() }
     @objc func skip() { guard resting else { return }; reset(interval); tick() }
-    @objc func toggle() { paused.toggle(); refresh() }
+    @objc func skipNext() {
+        hideMenu()
+        guard !sleeping else { return }
+        if resting { skip(); return }
+        guard remaining <= interval else { return }
+        remaining += interval
+        tick()
+    }
     @objc func change(_ item: NSMenuItem) {
         interval = item.tag * 60
         defaults.set(interval, forKey: "interval")
@@ -433,7 +459,7 @@ final class Gaze: NSObject, NSApplicationDelegate {
         let apps = NSMenu()
         add("从访达选择应用…", #selector(choose), to: apps)
         apps.addItem(.separator())
-        add("勾选的应用运行时暂停计时", nil, to: apps)
+        add("勾选的应用运行时，到点跳过休息", nil, to: apps)
         var names = allowed
         for app in workspace.runningApplications where app.activationPolicy == .regular {
             if let id = app.bundleIdentifier, let name = app.localizedName { names[id] = name }
@@ -448,5 +474,9 @@ final class Gaze: NSObject, NSApplicationDelegate {
 }
 let app = NSApplication.shared
 let delegate = Gaze()
+#if BREAK_TESTS
+runBreakTests(delegate)
+#else
 app.delegate = delegate
 app.run()
+#endif
